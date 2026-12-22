@@ -4,6 +4,10 @@
 >
 > **Authorship note:** The `Before AI` section below was drafted by AI from the project brief as a starting point, not copied from the student's own pre-AI notes. Rewrite it in your own words and check it against the Lab 05 sheet before treating it as your own problem statement.
 
+![JFET Analyzer — Idea & Scope Flow](ideas_diagram.png)
+
+*Figure 1. Idea and scope flow from the student draft through AI review and the decision gate to the approved scope.*
+
 ## Before AI
 
 > Note: Items marked tentative were resolved by the accepted `AI Review` decisions below and the current `docs/design.md`. This section still needs the student's own wording before submission.

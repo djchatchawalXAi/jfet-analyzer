@@ -6,6 +6,10 @@
 >
 > **Lab constraints:** one 3-hour session, Python standard library plus `matplotlib` for the graphical plot, no web frameworks, ngspice, Playwright, or separate GUI application.
 
+![JFET Analyzer — Design & Data Contract](design_diagram.png)
+
+*Figure 2. Design and data contract showing the entry/CLI boundary, inline validation guardrails, transfer and self-bias models, and themed plotting outputs.*
+
 ## Problem Statement
 
 Students analysing an N-channel JFET in Lab 05 must calculate drain current from the Shockley equation, plot the transfer characteristic, and check whether the assumed saturation region is valid. Manual calculation is error-prone: units can be mixed (`mA`, `A`, `kOhm`, `Ohm`), and invalid inputs such as `VP >= 0`, `IDSS <= 0`, or `VGS > 0` can produce misleading numbers if the model limits are not enforced.
@@ -201,55 +205,109 @@ Transfer + self-bias examples use `IDSS = 8 mA`, `VP = -4 V`, `RD = 2 kOhm`, `RS
 
 ## Architecture & Data Flow
 
-The system is split into small logical modules so the EE calculations can be tested independently from terminal output and matplotlib plotting. `diagram-design` is not available in this environment, so the design uses Mermaid plus an ASCII fallback.
+The diagram below matches the **actual modules** in this repository. `diagram-design` is not available in this environment, so the diagram uses Mermaid `flowchart LR`; the clean Mermaid source is also saved at [`docs/architecture.mmd`](architecture.mmd).
+
+**Real module paths:** `jfet_analyzer/__main__.py`, `jfet_analyzer/cli.py`, `jfet_analyzer/transfer.py`, `jfet_analyzer/plot.py`, and `src/self_bias.py`. Validation is inline in those modules; there is no `jfet_analyzer/validation.py`, `jfet_analyzer/self_bias.py`, or `jfet_analyzer/plotting.py` in this repository. No web framework, ngspice, or Playwright is imported or used; the only third-party dependency is `matplotlib`.
 
 ```mermaid
 flowchart LR
-    A["Input<br/>IDSS (mA), VP (V), optional VGS (V),<br/>VDD (V), RD (kOhm), RS (kOhm)"] --> B["Validate<br/>IDSS > 0, VP < 0, optional VGS <= 0,<br/>VDD/RD/RS >= 0"]
-    B -->|invalid| E["Error result<br/>clear unit/range message<br/>stderr, exit 2, no plot"]
-    B -->|valid| C["Automatic Sweep<br/>VP to 0 V, step 0.1 V"]
-    C --> D["Transfer Model<br/>CUTOFF if VGS <= VP<br/>Shockley if VP < VGS <= 0"]
-    B -->|optional VGS entered| T["Single Test Point<br/>CUTOFF or Shockley"]
-    B -->|valid| H["Self-Bias Solver (src/self_bias.py)<br/>bisection on VGS in [VP, 0]<br/>VDSQ + saturation check"]
-    D --> F["Result Formatter<br/>inputs + transfer table + Q-point/warning"]
-    T --> F
-    H --> F
-    D --> P["Matplotlib Plotter<br/>transfer curve + self-bias line<br/>+ Q-point / test-point overlays"]
-    T --> P
-    H --> P
-    F --> O["CMD stdout<br/>table + test point + Q-point + warnings"]
-    P --> S["Save PNG<br/>outputs/transfer_curve.png"]
-    P --> G["Plot window<br/>plt.show()"]
+    classDef cli fill:#241B3A,stroke:#FDB913,color:#FFF8E7,stroke-width:1.5px;
+    classDef model fill:#1B162B,stroke:#F26522,color:#FFF8E7,stroke-width:1.5px;
+    classDef result fill:#241B3A,stroke:#FDB913,color:#FFF8E7,stroke-width:1.5px;
+    classDef warning fill:#3A2419,stroke:#F26522,color:#FFF8E7,stroke-width:2px;
+    classDef error fill:#3A1D1A,stroke:#F26522,color:#FFF8E7,stroke-width:2px;
+    classDef output fill:#1B162B,stroke:#FFD166,color:#FFF8E7,stroke-width:2px;
+
+    subgraph ENTRY["Entry and CLI boundary"]
+        MAIN["jfet_analyzer/__main__.py<br/>python -m jfet_analyzer<br/>from .cli import main; main()"]
+        CLI_IN["jfet_analyzer/cli.py: _read_number / _read_optional_number<br/>prompts: IDSS (mA), VP (V), optional VGS (V),<br/>VDD (V), RD (kOhm), RS (kOhm)"]
+        CLI_FMT["jfet_analyzer/cli.py: run_transfer_cli orchestration and formatting<br/>_format_table / _format_test_point / _format_self_bias<br/>SUT ANSI truecolour only when stdout/stderr isatty()"]
+    end
+
+    subgraph INLINE["Inline validation boundaries (no validation.py in this repo)"]
+        VAL_CLI["jfet_analyzer/cli.py numeric parsing<br/>missing or non-numeric -> ValueError"]
+        VAL_DEV["jfet_analyzer/transfer.py: validate_device_parameters + evaluate_transfer_point guards<br/>IDSS > 0 mA; VP < 0 V; finite values<br/>VGS > 0 V -> ValueError outside model scope"]
+        VAL_SB["src/self_bias.py: validate_self_bias_parameters + root checks<br/>IDSS > 0 mA; VP < 0 V; VDD >= 0 V; RD/RS >= 0 kOhm<br/>VP <= VGS <= 0 V; 0 <= ID <= IDSS"]
+    end
+
+    subgraph MODELS["Domain model modules"]
+        SWEEP["jfet_analyzer/transfer.py: build_auto_vgs_sweep(vp_v)<br/>VGS (V): VP to 0 V, default step 0.1 V, 2..1000 points"]
+        TMOD["jfet_analyzer/transfer.py: evaluate_transfer_point(vgs_v, idss_ma, vp_v)<br/>VGS <= VP: ID = 0 mA (CUTOFF)<br/>VP < VGS <= 0 V: ID = IDSS*(1 - VGS/VP)^2 (mA) (SHOCKLEY)<br/>VGS > 0 V: ValueError (outside N-channel JFET Lab 05 scope)"]
+        SINGLE["jfet_analyzer/transfer.py: optional single test point<br/>evaluate_transfer_point(vgs_v, idss_ma, vp_v) when VGS entered"]
+        SB["src/self_bias.py: solve_self_bias(idss_ma, vp_v, vdd_v, rd_kohm, rs_kohm)<br/>gate grounded: VG = 0 V, IG = 0; VGS = -ID * RS (V = mA * kOhm)<br/>RS > 0: bisection VGS in [VP, 0]; RS = 0: IDQ = IDSS, VGSQ = 0 V<br/>VDSQ = VDD - IDQ*(RD + RS) (V)<br/>SATURATED if VDSQ + EPS >= VGSQ - VP and VDSQ >= -EPS"]
+    end
+
+    subgraph OUTPUTS["Structured results, CLI output, and plotting"]
+        TR["Structured transfer result<br/>list[TransferPoint]: VGS (V), ID (mA), status CUTOFF/SHOCKLEY"]
+        SR["Structured self-bias result: SelfBiasResult<br/>IDQ (mA), VGSQ (V), VDSQ (V),<br/>saturation_limit_v = VGSQ - VP (V),<br/>saturation_margin_v (V), saturated, status, warning"]
+        WARN["Saturation warning path<br/>VDSQ < VGSQ - VP (or VDSQ < 0)<br/>status = SATURATION_WARNING<br/>trial values, not a valid saturated Q-point<br/>no triode model"]
+        PLOT["jfet_analyzer/plot.py: build_transfer_figure()<br/>requires >= 2 plottable points<br/>axes: VGS (V) x, ID (mA) y; SUT theme<br/>Shockley curve + optional test beacon +<br/>dashed self-bias line VGS = -ID*RS + Q-point beacon/callout"]
+        SAVE["jfet_analyzer/plot.py: save_transfer_figure()<br/>PLOT_DPI = 200; bbox_inches='tight'; pad_inches=0.25"]
+        PNG["PNG file<br/>outputs/transfer_curve.png"]
+        SHOW["jfet_analyzer/plot.py: show_transfer_figure()<br/>plt.show() separate GUI window"]
+        OUT["CLI stdout + exit status 0<br/>inputs with units, transfer table VGS (V)/ID (mA),<br/>optional single test point, self-bias Q-point/check/status,<br/>WARNING line when failed, plot saved path"]
+        ERR["Error boundary<br/>cli.py catches ValueError from parsing/guards/solver<br/>stderr: Error: ...; return exit code 2<br/>no table, test point, Q-point, or PNG"]
+    end
+
+    MAIN --> CLI_IN
+    CLI_IN -->|"raw text: IDSS (mA), VP (V), optional VGS (V),<br/>VDD (V), RD (kOhm), RS (kOhm)"| VAL_CLI
+    VAL_CLI -->|"non-numeric or missing -> ValueError"| ERR
+    VAL_CLI -->|"fixed-unit floats: IDSS (mA), VP (V), optional VGS (V)"| VAL_DEV
+    VAL_CLI -->|"fixed-unit floats: IDSS (mA), VP (V), VDD (V), RD (kOhm), RS (kOhm)"| VAL_SB
+    VAL_DEV -->|"invalid IDSS <= 0 mA, VP >= 0 V, or VGS > 0 V<br/>-> ValueError outside Lab 05 scope"| ERR
+    VAL_DEV -->|"valid IDSS (mA), VP (V)"| SWEEP
+    SWEEP -->|"VGS (V) sweep list: VP to 0 V, step 0.1 V"| TMOD
+    VAL_DEV -->|"optional VGS (V) if entered"| SINGLE
+    TMOD -->|"TransferPoint list: VGS (V), ID (mA), status"| TR
+    TMOD -->|"VGS > 0 V -> ValueError outside Lab 05 scope"| ERR
+    SINGLE -->|"TransferPoint: VGS (V), ID (mA), status"| TR
+    SINGLE -->|"VGS > 0 V -> ValueError outside Lab 05 scope"| ERR
+    VAL_SB -->|"invalid IDSS <= 0 mA, VP >= 0 V, VDD < 0 V,<br/>RD/RS < 0 kOhm, or root outside bounds -> ValueError"| ERR
+    VAL_SB -->|"valid parameters in fixed units"| SB
+    SB -->|"VDSQ + EPS >= VGSQ - VP and VDSQ >= -EPS -> SATURATED<br/>IDQ (mA), VGSQ (V), VDSQ (V), saturation_limit_v (V), margin (V), status"| SR
+    SB -->|"VDSQ + EPS < VGSQ - VP or VDSQ < -EPS<br/>-> SATURATION_WARNING (EPS = 1e-9 V)"| WARN
+    SB -->|"no physical root in VP <= VGS <= 0 V -> ValueError"| ERR
+    WARN -->|"trial values + warning string"| SR
+    TR -->|"VGS (V), ID (mA), status"| CLI_FMT
+    SINGLE -->|"optional VGS (V), ID (mA), status"| CLI_FMT
+    SR -->|"IDQ (mA), VGSQ (V), VDSQ (V), warning"| CLI_FMT
+    CLI_FMT -->|"formatted text lines with units"| OUT
+    TR -->|"VGS (V), ID (mA) curve points"| PLOT
+    SINGLE -->|"optional VGS (V), ID (mA), status"| PLOT
+    SR -->|"VP (V), RS (kOhm), VGSQ (V), IDQ (mA), VDSQ (V),<br/>saturation_limit_v (V), status"| PLOT
+    CLI_FMT -.->|"calls build_transfer_figure / save / show"| PLOT
+    PLOT -->|"matplotlib Figure and Axes"| SAVE
+    SAVE -->|"outputs/transfer_curve.png (PNG, 200 dpi, tight bbox)<br/>saved before plt.show()"| PNG
+    SAVE -->|"Path target for CLI message"| CLI_FMT
+    PLOT -->|"Figure"| SHOW
+    SAVE -->|"saved before show"| SHOW
+
+    class MAIN,CLI_IN,CLI_FMT cli;
+    class VAL_CLI,VAL_DEV,VAL_SB,SWEEP,TMOD,SINGLE,SB model;
+    class TR,SR,PLOT,SAVE,PNG,SHOW,OUT result;
+    class WARN warning;
+    class ERR error;
 ```
 
-```text
-[Input: IDSS, VP, optional VGS, VDD, RD, RS]
-        |
-        v
-[Validate all inputs] --invalid--> [stderr error, exit 2, no table/plot/PNG]
-        |
-        +--> [Automatic Sweep VP..0 V] -> [Transfer Model]
-        +--> [Optional single VGS test point] -> [Transfer Model]
-        +--> [Self-Bias Solver: bisection, VDSQ, saturation check]
-                          |
-                          v
-        [CMD table + single-point result + Q-point/warning]
-        [Matplotlib figure: curve + self-bias line + Q-point marker/callout]
-        [Save outputs/transfer_curve.png] -> [plt.show() window]
-```
+**Diagram notes**
 
-### Module responsibilities
+- `VGS` and `VDS` at the Q-point are reported as `VGSQ` and `VDSQ`; the saturation check is `VDSQ + EPS >= VGSQ - VP` and `VDSQ >= -EPS`, the Q-point form of `VDS >= VGS - VP`.
+- Structured results are in-memory dataclasses (`TransferPoint`, `SelfBiasResult`); the CLI writes formatted text to stdout/stderr, not JSON or another structured file. The only persisted output is `outputs/transfer_curve.png`.
+- All numeric data stays in fixed native units (`IDSS`, `ID`, `IDQ` in mA; `VP`, `VGS`, `VGSQ`, `VDD`, `VDSQ`, saturation limit/margin in V; `RD`, `RS` in kOhm); voltage drops use `mA * kOhm = V` with no hidden SI conversion.
+- Saturation failure is a warning path, not a validation exception: `solve_self_bias` returns `SelfBiasResult` with `status = SATURATION_WARNING` and a warning string; the CLI prints `WARNING: ...` and returns `0`; the plot uses an orange-bordered warning callout. Invalid parameters/out-of-scope inputs raise `ValueError`, print `Error: ...` to stderr, return `2`, and produce no table, test point, Q-point, plot window, or PNG.
 
-| Module | Responsibility |
-|---|---|
-| **Input** | Prompt for `IDSS (mA)`, `VP (V)`, optional single `VGS (V)`, `VDD (V)`, `RD (kOhm)`, `RS (kOhm)`; blank/Enter at `VGS` skips the single point; reject non-numeric text; keep values in their stated units. |
-| **Validate** | Check finiteness, `IDSS > 0`, `VP < 0`, optional `VGS <= 0`, `VDD >= 0`, `RD >= 0`, `RS >= 0`, and automatic sweep size (2–1000 points). Produce outside-model messages for `IDSS <= 0`, `VP >= 0`, and `VGS > 0`. Stop before any results or plot on error. |
-| **Automatic Sweep** | Build the `VGS` sweep from `VP` to `0 V` inclusive with default step `0.1 V`, including both endpoints. |
-| **Transfer Model** | Pure calculation for one `VGS` point: `CUTOFF` with `0 mA` when `VGS <= VP`; `SHOCKLEY` square-law current when `VP < VGS <= 0 V`; reject `VGS > 0` as outside model scope. |
-| **Self-Bias Solver (`src/self_bias.py`)** | Validate bias parameters; solve `VGS = -ID * RS` with Shockley/cutoff rules by bisection on `[VP, 0]` (with `RS = 0` special case); verify `VP <= VGS <= 0` and `0 <= ID <= IDSS`; compute `VDSQ`, saturation limit/margin, status, and warning. |
-| **Result Formatter** | Format echoed inputs with units, sweep details, transfer table, optional single-test-point result, self-bias Q-point section with units, saturation comparison, and warning text. |
-| **Matplotlib Plotter** | Build the SUT-themed figure with axes `VGS (V)` and `ID (mA)`, transfer curve, optional single-point beacon/callout, dashed Gold self-bias line, Q-point diamond beacon/callout, saturation warning styling, legend, and grid; save `outputs/transfer_curve.png`; open the separate window with `plt.show()`. |
-| **Orchestrator** | Run Input -> Validate -> Sweep/Model + Self-Bias Solver -> CMD results/warnings -> save PNG -> show window; return exit status `0` on success (including saturation warning) or `2` on validation error. |
+### Module-to-Contract Table
+
+| Actual module / boundary | Real responsibility and functions | Data contract (fixed units) | Guards, errors, warnings |
+|---|---|---|---|
+| **`jfet_analyzer/__main__.py`** | Entry point for `python -m jfet_analyzer`; imports `.cli.main` and calls it under the `__main__` guard. | No numeric data; delegates stdin/stdout/stderr to `cli.main()` -> `run_transfer_cli`; process exit status comes from `SystemExit`. | No validation logic in this file. |
+| **`jfet_analyzer/cli.py`** | Prompt input, orchestration, SUT terminal formatting: `_read_number`, `_read_optional_number`, `_format_table`, `_format_test_point`, `_format_self_bias`, `run_transfer_cli(stdin, stdout, stderr, plot_path=..., show_plot=True) -> int`, `main`. | Prompts in order `IDSS (mA)`, `VP (V)`, optional `VGS (V)`, `VDD (V)`, `RD (kOhm)`, `RS (kOhm)`; parses to floats without unit conversion. Calls `calculate_transfer_curve`, optional `evaluate_transfer_point`, and `solve_self_bias`. Displays `VGS (V)`, `ID (mA)`, `IDQ (mA)`, `VGSQ (V)`, `VDSQ (V)`, `VGSQ - VP (V)`; default PNG path `outputs/transfer_curve.png`. | Catches `ValueError` from parsing/guards/solver -> stderr `Error: ...`, return `2`, no table/test point/Q-point/plot/PNG. Saturation warning prints `WARNING:` and returns `0`. ANSI SUT truecolour only when `stdout`/`stderr.isatty()`; plain text when piped. No separate JSON/structured output file. |
+| **Validation boundary (inline; no `jfet_analyzer/validation.py`)** | `cli.py`: `_read_number` / `_read_optional_number`; `transfer.py`: `validate_device_parameters`, `evaluate_transfer_point`; `src/self_bias.py`: `validate_self_bias_parameters`, physical-root bounds in `solve_self_bias`. | Checks finite numbers and fixed-unit inputs: `IDSS (mA)`, `VP (V)`, optional `VGS (V)`, `VDD (V)`, `RD (kOhm)`, `RS (kOhm)`. | `IDSS <= 0`, `VP >= 0`, `VGS > 0` -> `ValueError` stating outside the N-channel JFET Lab 05 model scope; `VDD < 0`, `RD < 0`, `RS < 0` -> `ValueError` for non-negative range; missing/non-numeric -> `ValueError`. All propagate to CLI exit `2`. |
+| **`jfet_analyzer/transfer.py`** | `TransferPoint` dataclass; `validate_device_parameters`; `evaluate_transfer_point`; `build_vgs_sweep`; `build_auto_vgs_sweep`; `calculate_transfer_curve`; `calculate_transfer_characteristic`. Constants `EPS = 1e-9`, `CUTOFF`, `SHOCKLEY`, `DEFAULT_VGS_STEP = 0.1`. | Inputs `IDSS (mA)`, `VP (V)`, `VGS (V)`; automatic sweep `VGS (V)` from `VP` to `0 V` in `0.1 V` steps, 2–1000 points. Outputs `list[TransferPoint]`: `vgs_v` (V), `id_ma` (mA or `None` in the type), `status` (`CUTOFF` or `SHOCKLEY`). | Finite values; `IDSS > 0 mA`, `VP < 0 V`; `VGS > EPS` (out-of-scope `VGS > 0 V`) -> `ValueError` outside model scope; `VGS <= VP + EPS` -> `ID = 0 mA`, `CUTOFF`; otherwise `VP < VGS <= 0 V` -> `ID = IDSS * (1 - VGS / VP)^2` mA, `SHOCKLEY`. Invalid sweep parameters or point count outside 2–1000 -> `ValueError`. |
+| **`src/self_bias.py`** | Actual self-bias module is `src/self_bias.py` (not `jfet_analyzer/self_bias.py`). `SelfBiasResult` dataclass; `validate_self_bias_parameters`; `shockley_id_ma`; internal `_solve_vgs_bisection`; `solve_self_bias`. Constants `EPS = 1e-9`, `SATURATED`, `SATURATION_WARNING`. | Inputs `IDSS (mA)`, `VP (V)`, `VDD (V)`, `RD (kOhm)`, `RS (kOhm)`. Gate grounded: `VG = 0 V`, `IG = 0`, `VGS = -ID * RS` (`V = mA * kOhm`). Returns `SelfBiasResult`: `idss_ma`, `vp_v`, `vdd_v`, `rd_kohm`, `rs_kohm`, `idq_ma` (mA), `vgsq_v` (V), `vdsq_v` (V), `saturation_limit_v = vgsq_v - vp_v` (V), `saturation_margin_v` (V), `saturated`, `status`, `warning`. | Finite values; `IDSS > 0`, `VP < 0`, `VDD >= 0`, `RD >= 0`, `RS >= 0`. `RS > 0`: bisection on `VGS` over `[VP, 0]`, root checked against `VP <= VGS <= 0` and `0 <= ID <= IDSS`; `RS = 0`: `IDQ = IDSS`, `VGSQ = 0 V`. `VDSQ = VDD - IDQ * (RD + RS)`. `SATURATED` iff `VDSQ + EPS >= VGSQ - VP` and `VDSQ >= -EPS`; otherwise `SATURATION_WARNING` with trial-values warning (not a valid saturated Q-point, no triode model). Invalid/no-root cases -> `ValueError`. |
+| **`jfet_analyzer/plot.py`** | Actual plotting module is `jfet_analyzer/plot.py` (not `jfet_analyzer/plotting.py`). `build_transfer_figure(points, test_point=None, title=None, self_bias_result=None)`, `save_transfer_figure(fig, output_path=...)`, `show_transfer_figure(fig)`, `close_transfer_figure(fig)`, `plot_transfer_curve(...)`; SUT palette constants; `DEFAULT_TRANSFER_PLOT_PATH = Path("outputs") / "transfer_curve.png"`, `PLOT_DPI = 200`. | Inputs `list[TransferPoint]` (`VGS (V)`, `ID (mA)`), optional `TransferPoint` test point, optional `SelfBiasResult` (`VP (V)`, `RS (kOhm)`, `VGSQ (V)`, `IDQ (mA)`, `VDSQ (V)`, `saturation_limit_v (V)`, `status`). Figure axes: `VGS (V)` x, `ID (mA)` y. Draws SUT glow curve/Gold fill, optional test beacon/callout, self-bias line `VGS = -ID * RS` when `RS > 0`, Q-point diamond beacon/callout. Saves PNG `outputs/transfer_curve.png` at 200 dpi, `bbox_inches='tight'`, `pad_inches=0.25`; opens separate window via `plt.show()`. | Requires at least 2 plottable points and a numeric test-point ID, else `ValueError`; `SATURATION_WARNING` gets orange-bordered callout; PNG saved before `plt.show()`; `close_transfer_figure` runs in `finally`. |
+| **`jfet_analyzer/__init__.py`, `src/__init__.py`** | Package markers/docstrings only; no runtime logic. | No data contract. | No guards. |
+| **Requested names not present in this repo** | `jfet_analyzer/validation.py`, `jfet_analyzer/self_bias.py`, and `jfet_analyzer/plotting.py` do not exist. Their actual equivalents are inline validation, `src/self_bias.py`, and `jfet_analyzer/plot.py`. | No such modules or contracts exist. | Do not represent these paths as real modules in the diagram. |
 
 ### Key design choices
 

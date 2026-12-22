@@ -1,0 +1,77 @@
+flowchart LR
+    classDef cli fill:#241B3A,stroke:#FDB913,color:#FFF8E7,stroke-width:1.5px;
+    classDef model fill:#1B162B,stroke:#F26522,color:#FFF8E7,stroke-width:1.5px;
+    classDef result fill:#241B3A,stroke:#FDB913,color:#FFF8E7,stroke-width:1.5px;
+    classDef warning fill:#3A2419,stroke:#F26522,color:#FFF8E7,stroke-width:2px;
+    classDef error fill:#3A1D1A,stroke:#F26522,color:#FFF8E7,stroke-width:2px;
+    classDef output fill:#1B162B,stroke:#FFD166,color:#FFF8E7,stroke-width:2px;
+
+    subgraph ENTRY["Entry and CLI boundary"]
+        MAIN["jfet_analyzer/__main__.py<br/>python -m jfet_analyzer<br/>from .cli import main; main()"]
+        CLI_IN["jfet_analyzer/cli.py: _read_number / _read_optional_number<br/>prompts: IDSS (mA), VP (V), optional VGS (V),<br/>VDD (V), RD (kOhm), RS (kOhm)"]
+        CLI_FMT["jfet_analyzer/cli.py: run_transfer_cli orchestration and formatting<br/>_format_table / _format_test_point / _format_self_bias<br/>SUT ANSI truecolour only when stdout/stderr isatty()"]
+    end
+
+    subgraph INLINE["Inline validation boundaries (no validation.py in this repo)"]
+        VAL_CLI["jfet_analyzer/cli.py numeric parsing<br/>missing or non-numeric -> ValueError"]
+        VAL_DEV["jfet_analyzer/transfer.py: validate_device_parameters + evaluate_transfer_point guards<br/>IDSS > 0 mA; VP < 0 V; finite values<br/>VGS > 0 V -> ValueError outside model scope"]
+        VAL_SB["src/self_bias.py: validate_self_bias_parameters + root checks<br/>IDSS > 0 mA; VP < 0 V; VDD >= 0 V; RD/RS >= 0 kOhm<br/>VP <= VGS <= 0 V; 0 <= ID <= IDSS"]
+    end
+
+    subgraph MODELS["Domain model modules"]
+        SWEEP["jfet_analyzer/transfer.py: build_auto_vgs_sweep(vp_v)<br/>VGS (V): VP to 0 V, default step 0.1 V, 2..1000 points"]
+        TMOD["jfet_analyzer/transfer.py: evaluate_transfer_point(vgs_v, idss_ma, vp_v)<br/>VGS <= VP: ID = 0 mA (CUTOFF)<br/>VP < VGS <= 0 V: ID = IDSS*(1 - VGS/VP)^2 (mA) (SHOCKLEY)<br/>VGS > 0 V: ValueError (outside N-channel JFET Lab 05 scope)"]
+        SINGLE["jfet_analyzer/transfer.py: optional single test point<br/>evaluate_transfer_point(vgs_v, idss_ma, vp_v) when VGS entered"]
+        SB["src/self_bias.py: solve_self_bias(idss_ma, vp_v, vdd_v, rd_kohm, rs_kohm)<br/>gate grounded: VG = 0 V, IG = 0; VGS = -ID * RS (V = mA * kOhm)<br/>RS > 0: bisection VGS in [VP, 0]; RS = 0: IDQ = IDSS, VGSQ = 0 V<br/>VDSQ = VDD - IDQ*(RD + RS) (V)<br/>SATURATED if VDSQ + EPS >= VGSQ - VP and VDSQ >= -EPS"]
+    end
+
+    subgraph OUTPUTS["Structured results, CLI output, and plotting"]
+        TR["Structured transfer result<br/>list[TransferPoint]: VGS (V), ID (mA), status CUTOFF/SHOCKLEY"]
+        SR["Structured self-bias result: SelfBiasResult<br/>IDQ (mA), VGSQ (V), VDSQ (V),<br/>saturation_limit_v = VGSQ - VP (V),<br/>saturation_margin_v (V), saturated, status, warning"]
+        WARN["Saturation warning path<br/>VDSQ < VGSQ - VP (or VDSQ < 0)<br/>status = SATURATION_WARNING<br/>trial values, not a valid saturated Q-point<br/>no triode model"]
+        PLOT["jfet_analyzer/plot.py: build_transfer_figure()<br/>requires >= 2 plottable points<br/>axes: VGS (V) x, ID (mA) y; SUT theme<br/>Shockley curve + optional test beacon +<br/>dashed self-bias line VGS = -ID*RS + Q-point beacon/callout"]
+        SAVE["jfet_analyzer/plot.py: save_transfer_figure()<br/>PLOT_DPI = 200; bbox_inches='tight'; pad_inches=0.25"]
+        PNG["PNG file<br/>outputs/transfer_curve.png"]
+        SHOW["jfet_analyzer/plot.py: show_transfer_figure()<br/>plt.show() separate GUI window"]
+        OUT["CLI stdout + exit status 0<br/>inputs with units, transfer table VGS (V)/ID (mA),<br/>optional single test point, self-bias Q-point/check/status,<br/>WARNING line when failed, plot saved path"]
+        ERR["Error boundary<br/>cli.py catches ValueError from parsing/guards/solver<br/>stderr: Error: ...; return exit code 2<br/>no table, test point, Q-point, or PNG"]
+    end
+
+    MAIN --> CLI_IN
+    CLI_IN -->|"raw text: IDSS (mA), VP (V), optional VGS (V),<br/>VDD (V), RD (kOhm), RS (kOhm)"| VAL_CLI
+    VAL_CLI -->|"non-numeric or missing -> ValueError"| ERR
+    VAL_CLI -->|"fixed-unit floats: IDSS (mA), VP (V), optional VGS (V)"| VAL_DEV
+    VAL_CLI -->|"fixed-unit floats: IDSS (mA), VP (V), VDD (V), RD (kOhm), RS (kOhm)"| VAL_SB
+    VAL_DEV -->|"invalid IDSS <= 0 mA, VP >= 0 V, or VGS > 0 V<br/>-> ValueError outside Lab 05 scope"| ERR
+    VAL_DEV -->|"valid IDSS (mA), VP (V)"| SWEEP
+    SWEEP -->|"VGS (V) sweep list: VP to 0 V, step 0.1 V"| TMOD
+    VAL_DEV -->|"optional VGS (V) if entered"| SINGLE
+    TMOD -->|"TransferPoint list: VGS (V), ID (mA), status"| TR
+    TMOD -->|"VGS > 0 V -> ValueError outside Lab 05 scope"| ERR
+    SINGLE -->|"TransferPoint: VGS (V), ID (mA), status"| TR
+    SINGLE -->|"VGS > 0 V -> ValueError outside Lab 05 scope"| ERR
+    VAL_SB -->|"invalid IDSS <= 0 mA, VP >= 0 V, VDD < 0 V,<br/>RD/RS < 0 kOhm, or root outside bounds -> ValueError"| ERR
+    VAL_SB -->|"valid parameters in fixed units"| SB
+    SB -->|"VDSQ + EPS >= VGSQ - VP and VDSQ >= -EPS -> SATURATED<br/>IDQ (mA), VGSQ (V), VDSQ (V), saturation_limit_v (V), margin (V), status"| SR
+    SB -->|"VDSQ + EPS < VGSQ - VP or VDSQ < -EPS<br/>-> SATURATION_WARNING (EPS = 1e-9 V)"| WARN
+    SB -->|"no physical root in VP <= VGS <= 0 V -> ValueError"| ERR
+    WARN -->|"trial values + warning string"| SR
+    TR -->|"VGS (V), ID (mA), status"| CLI_FMT
+    SINGLE -->|"optional VGS (V), ID (mA), status"| CLI_FMT
+    SR -->|"IDQ (mA), VGSQ (V), VDSQ (V), warning"| CLI_FMT
+    CLI_FMT -->|"formatted text lines with units"| OUT
+    TR -->|"VGS (V), ID (mA) curve points"| PLOT
+    SINGLE -->|"optional VGS (V), ID (mA), status"| PLOT
+    SR -->|"VP (V), RS (kOhm), VGSQ (V), IDQ (mA), VDSQ (V),<br/>saturation_limit_v (V), status"| PLOT
+    CLI_FMT -.->|"calls build_transfer_figure / save / show"| PLOT
+    PLOT -->|"matplotlib Figure and Axes"| SAVE
+    SAVE -->|"outputs/transfer_curve.png (PNG, 200 dpi, tight bbox)<br/>saved before plt.show()"| PNG
+    SAVE -->|"Path target for CLI message"| CLI_FMT
+    PLOT -->|"Figure"| SHOW
+    SAVE -->|"saved before show"| SHOW
+
+    class MAIN,CLI_IN,CLI_FMT cli;
+    class VAL_CLI,VAL_DEV,VAL_SB,SWEEP,TMOD,SINGLE,SB model;
+    class TR,SR,PLOT,SAVE,PNG,SHOW,OUT result;
+    class WARN warning;
+    class ERR error;

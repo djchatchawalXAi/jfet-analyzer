@@ -1,6 +1,14 @@
 # jfet-analyzer — Lab 05 Validation (Step 7)
 
-- **Date:** 2026-12-15
+![JFET Analyzer — Verification & Evidence Flow](validation_diagram.png)
+
+*Figure 3. Verification and evidence flow across cases J1–J6, manual reference checks, actual CLI/unittest runs, and the PASS/FAIL gate.*
+
+![Validation Summary Table](validation_table.png)
+
+*Table Figure. J1–J6 validation summary with inputs/units, expected rules, observed outputs, region/warnings, and pending sign-off status.*
+
+- **Date:** 2026-12-18 (re-verified; initial validation 2026-12-15)
 - **Environment:** Windows, Python 3.15.2, matplotlib 3.11.2
 - **Normal interactive command:** `python -m jfet_analyzer`
 - **Verification command form (non-interactive capture):**
@@ -15,17 +23,19 @@ $env:MPLBACKEND = "Agg"; $labInput = "<inputs separated by newlines>"; $labInput
 
 For transfer cases J1–J3, valid circuit inputs `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm` were supplied so the CLI could complete a full run; the transfer result is reported by the highlighted single `VGS` test point and the matching sweep table row. For J4–J5, the optional `VGS` field was left blank.
 
+> **Audit note (2026-12-18):** J1–J6 were re-run against the current CLI and solver (`src/self_bias.py`). All observed values, warnings, errors, and exit codes matched the recorded evidence below; no mismatched numbers or missing rows were found. The audit covers 7 checks (J1–J5 plus J6a/J6b), manual reference calculations for J3 and J4, physical-root selection, and saturation checking. The CLI prints `kOhm`; `kΩ` is used interchangeably in this document (`1 kΩ = 1 kOhm`).
+
 ## Results Summary
 
-| Case | Inputs | Expected | Observed | PASS/FAIL |
+| Case | Inputs | Expected | Observed | PASS/FAIL (Pending Sign-off) |
 |---|---|---|---|---|
-| **J1** | `IDSS = 8 mA, VP = -4 V, VGS = 0 V` (with `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | `ID = 8.000 mA` at `VGS = 0 V` (Shockley boundary) | Exit `0`; `VGS = 0.000 V`, `ID = 8.000 mA`, `Status: SHOCKLEY` | **PASS** |
-| **J2** | `IDSS = 8 mA, VP = -4 V, VGS = -4 V` (with `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | `ID = 0.000 mA` (Cutoff) | Exit `0`; `VGS = -4.000 V`, `ID = 0.000 mA`, `Status: CUTOFF` | **PASS** |
-| **J3** | `IDSS = 8 mA, VP = -4 V, VGS = -2 V` (with `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | `ID = 2.000 mA` | Exit `0`; `VGS = -2.000 V`, `ID = 2.000 mA`, `Status: SHOCKLEY` | **PASS** |
-| **J4** | Self-bias `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm, IDSS = 8 mA, VP = -4 V` (blank `VGS`) | `IDQ = 2.000 mA, VGSQ = -2.000 V, VDSQ = 9.000 V`, `SATURATED` | Exit `0`; `IDQ = 2.000 mA`, `VGSQ = -2.000 V`, `VDSQ = 9.000 V`; `VDSQ = 9.000 V >= VGSQ - VP = 2.000 V`; `Status: SATURATED` | **PASS** |
-| **J5** | Self-bias `VDD = 6 V, RD = 2 kOhm, RS = 1 kOhm, IDSS = 8 mA, VP = -4 V` (blank `VGS`) | `SATURATION_WARNING` since `VDSQ = 0.000 V < VGSQ - VP = 2.000 V` | Exit `0`; `IDQ = 2.000 mA`, `VGSQ = -2.000 V`, `VDSQ = 0.000 V`; `VDSQ = 0.000 V < VGSQ - VP = 2.000 V`; `Status: SATURATION_WARNING` with model-not-verified `WARNING` | **PASS** |
-| **J6a** | Invalid `VP = +4 V` (`IDSS = 8 mA`, blank `VGS`, `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | Validation rejection / clear error message | Exit `2`; stderr: `Error: VP (V) must be less than 0; this input is outside the N-channel JFET Lab 05 model scope.` No table or plot saved | **PASS** |
-| **J6b** | Invalid `VGS = +1 V` (`IDSS = 8 mA, VP = -4 V`, `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | Validation rejection / clear error message | Exit `2`; stderr: `Error: VGS (V) = 1.000 V is outside the N-channel JFET Lab 05 model scope; VGS must be <= 0 V.` No table or plot saved | **PASS** |
+| **J1** | `IDSS = 8 mA, VP = -4 V, VGS = 0 V` (with `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | `ID = 8.000 mA` at `VGS = 0 V` (Shockley boundary) | Exit `0`; `VGS = 0.000 V`, `ID = 8.000 mA`, `Status: SHOCKLEY` | **PASS** (pending sign-off) |
+| **J2** | `IDSS = 8 mA, VP = -4 V, VGS = -4 V` (with `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | `ID = 0.000 mA` (Cutoff) | Exit `0`; `VGS = -4.000 V`, `ID = 0.000 mA`, `Status: CUTOFF` | **PASS** (pending sign-off) |
+| **J3** | `IDSS = 8 mA, VP = -4 V, VGS = -2 V` (with `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | `ID = 2.000 mA` | Exit `0`; `VGS = -2.000 V`, `ID = 2.000 mA`, `Status: SHOCKLEY` | **PASS** (pending sign-off) |
+| **J4** | Self-bias `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm, IDSS = 8 mA, VP = -4 V` (blank `VGS`) | `IDQ = 2.000 mA, VGSQ = -2.000 V, VDSQ = 9.000 V`, `SATURATED` | Exit `0`; `IDQ = 2.000 mA`, `VGSQ = -2.000 V`, `VDSQ = 9.000 V`; `VDSQ = 9.000 V >= VGSQ - VP = 2.000 V`; `Status: SATURATED` | **PASS** (pending sign-off) |
+| **J5** | Self-bias `VDD = 6 V, RD = 2 kOhm, RS = 1 kOhm, IDSS = 8 mA, VP = -4 V` (blank `VGS`) | `SATURATION_WARNING` since `VDSQ = 0.000 V < VGSQ - VP = 2.000 V` | Exit `0`; `IDQ = 2.000 mA`, `VGSQ = -2.000 V`, `VDSQ = 0.000 V`; `VDSQ = 0.000 V < VGSQ - VP = 2.000 V`; `Status: SATURATION_WARNING` with model-not-verified `WARNING` | **PASS** (pending sign-off) |
+| **J6a** | Invalid `VP = +4 V` (`IDSS = 8 mA`, blank `VGS`, `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | Validation rejection / clear error message | Exit `2`; stderr: `Error: VP (V) must be less than 0; this input is outside the N-channel JFET Lab 05 model scope.` No table or plot saved | **PASS** (pending sign-off) |
+| **J6b** | Invalid `VGS = +1 V` (`IDSS = 8 mA, VP = -4 V`, `VDD = 15 V, RD = 2 kOhm, RS = 1 kOhm`) | Validation rejection / clear error message | Exit `2`; stderr: `Error: VGS (V) = 1.000 V is outside the N-channel JFET Lab 05 model scope; VGS must be <= 0 V.` No table or plot saved | **PASS** (pending sign-off) |
 
 ## Actual Observed Outputs
 
@@ -115,6 +125,21 @@ EXIT_CODE=2
 STDERR: Error: VGS (V) = 1.000 V is outside the N-channel JFET Lab 05 model scope; VGS must be <= 0 V.
 ```
 
+### Direct solver confirmation (`src/self_bias.py`)
+
+Command run during the 2026-12-18 re-verification:
+
+```powershell
+python -c "from src.self_bias import solve_self_bias; r4=solve_self_bias(8,-4,15,2,1); r5=solve_self_bias(8,-4,6,2,1); print('J4:', r4.status, 'IDQ=', round(r4.idq_ma,3), 'VGSQ=', round(r4.vgsq_v,3), 'VDSQ=', round(r4.vdsq_v,3), 'limit=', round(r4.saturation_limit_v,3), 'margin=', round(r4.saturation_margin_v,3), 'warning=', r4.warning); print('J5:', r5.status, 'IDQ=', round(r5.idq_ma,3), 'VGSQ=', round(r5.vgsq_v,3), 'VDSQ=', round(r5.vdsq_v,3), 'limit=', round(r5.saturation_limit_v,3), 'margin=', round(r5.saturation_margin_v,3), 'warning=', r5.warning)"
+```
+
+Observed output (numeric fields are `IDQ` in mA and voltage fields in V):
+
+```text
+J4: SATURATED IDQ= 2.0 VGSQ= -2.0 VDSQ= 9.0 limit= 2.0 margin= 7.0 warning= None
+J5: SATURATION_WARNING IDQ= 2.0 VGSQ= -2.0 VDSQ= 0.0 limit= 2.0 margin= -2.0 warning= Saturation condition not met: VDSQ = 0.000 V < VGSQ - VP = 2.000 V. The Shockley saturation model is not verified at this operating point; these trial values are not a valid saturated Q-point.
+```
+
 All valid cases saved `outputs/transfer_curve.png`; the final validation run (J5) left the default file in the warning style. Snapshots `outputs/transfer_curve_vdd15.png` and `outputs/transfer_curve_vdd6_warning.png` are also present.
 
 ## Manual Reference Calculations
@@ -162,6 +187,8 @@ All valid cases saved `outputs/transfer_curve.png`; the final validation run (J5
    - `VDSQ = 15 V - 2.000 mA * (2 + 1) kOhm`
    - `VDSQ = 15 V - 6.000 V = 9.000 V`
 6. **Saturation check:**
+   - General N-channel JFET rule: `VDS >= VGS - VP`.
+   - Evaluated at the Q-point: `VDSQ + EPS >= VGSQ - VP` (and `VDSQ >= -EPS`), with `EPS = 1e-9 V`.
    - Required limit: `VGSQ - VP = -2.000 V - (-4.000 V) = 2.000 V`
    - Check: `VDSQ >= VGSQ - VP` → `9.000 V >= 2.000 V` → true.
    - Margin: `9.000 V - 2.000 V = 7.000 V`; status is `SATURATED`.
@@ -183,7 +210,7 @@ This quadratic can have two positive mathematical roots. A root is physically va
 
 1. `VP <= VGS <= 0 V` (with `VGS = -ID * RS`; equivalently the root lies on the Shockley transfer branch inside the model-valid gate range),
 2. `0 <= ID <= IDSS`,
-3. the final bias point satisfies the saturation check `VDSQ >= VGSQ - VP`.
+3. the final bias point satisfies the saturation check `VDS >= VGS - VP`, evaluated at the Q-point as `VDSQ + EPS >= VGSQ - VP` (with `EPS = 1e-9 V`; boundary equality counts as saturated).
 
 Checking the gate-voltage range is essential: in J4 the larger root `ID = 8 mA` gives `VGS = -8 V < VP = -4 V`, so it is non-physical for this model even though the current alone is positive.
 
@@ -200,3 +227,10 @@ python -m unittest discover -s tests -v
 ```
 
 Observed result: **51 tests passed, OK**.
+
+## Final Sign-Off
+
+All seven checks currently show **PASS** and are marked **(pending sign-off)** in the summary table and `validation_table.png`. No FAIL rows remain.
+
+- [ ] I have reviewed the J1–J6 observed outputs, manual reference calculations, physical-root selection, saturation checks, and PASS/FAIL statuses above.
+- **Student name / date:** ____________________
