@@ -24,17 +24,33 @@ N-channel JFET transfer-characteristic and DC self-bias analyzer using the Shock
 
 All valid CLI runs save a high-DPI PNG to `outputs/transfer_curve.png` and open a separate matplotlib window via `plt.show()`. The Lab 05 web interface exposes the same transfer model and DC self-bias solver with an HTML form and JSON API.
 
-## Lab 5 Web App
+## Quick Start — Local Web App
 
-The web baseline uses only the Python standard library (`wsgiref`/`http.server`) and calls the existing `jfet_analyzer.transfer` and `src.self_bias` modules directly. It does not modify or depend on the matplotlib CLI, and it does not cache or persist results.
-
-Start the local server from the project root:
+From the project root (`jfet-analyzer`):
 
 ```powershell
 python -m jfet_analyzer.web --host 127.0.0.1 --port 8000
 ```
 
-Then open `http://127.0.0.1:8000/` in a browser and enter fixed-unit values:
+Then open these exact URLs:
+
+- Lab 5 default (`/`): `http://127.0.0.1:8000/`
+- Lab 6 FET Bias & Q-Point (`/?mode=lab6`): `http://127.0.0.1:8000/?mode=lab6`
+- Lab 6 path alias: `http://127.0.0.1:8000/lab6`
+
+Lab 06 exposes **EE01–EE09** presets across N-channel **JFET, d-MOSFET, and e-MOSFET** devices (fixed, self-bias, voltage-divider, and drain-to-gate feedback bias). The ngspice comparison is optional: if `ngspice` is not on `PATH` (or `NGSPICE_PATH` is not set), the analytical solver remains authoritative and the UI shows the `Analytical fallback · ngspice unavailable` badge.
+
+Run the automated tests from the project root:
+
+```powershell
+python -m unittest discover -s tests
+```
+
+## Lab 5 Web App
+
+The web baseline uses only the Python standard library (`wsgiref`/`http.server`) and calls the existing `jfet_analyzer.transfer` and `src.self_bias` modules directly. It does not modify or depend on the matplotlib CLI, and it does not cache or persist results.
+
+Start the local server from the project root with `python -m jfet_analyzer.web --host 127.0.0.1 --port 8000`, then open `http://127.0.0.1:8000/` in a browser and enter fixed-unit values:
 
 - `IDSS (mA)`, `VP = VGS(off) (V)`, optional `VGS (V)` test point
 - `VDD (V)`, `RD (kΩ)`, `RS (kΩ)`
@@ -278,6 +294,12 @@ Summary:
 - ngspice comparison is optional and read-only; the standard-library analytical solver remains the source of truth. Without ngspice installed, the netlist is still generated and an explicit analytical-fallback badge is shown.
 - Only `matplotlib` is required for the CLI plot; the PNG is saved before `plt.show()`. Both web labs use inline SVG rendered from solver output and the standard-library WSGI server.
 
+## Submission Commit
+
+- Remote: `origin` — `https://github.com/djchatchawalXAi/jfet-analyzer.git`
+- Branch: `main`
+- Pushed Commit SHA: `PUSHED_COMMIT_SHA`
+
 ## Submission Note
 
-Before submission, review `docs/ideas.md`: the `Before AI` section is a draft starting point and should be personalized in your own words. No commit or push has been made yet.
+Before submission, review `docs/ideas.md`: the `Before AI` section is a draft starting point and should be personalized in your own words. The Lab 06 implementation has been committed and pushed to `origin main`; replace the `PUSHED_COMMIT_SHA` placeholder above with the final `git rev-parse HEAD` value.
