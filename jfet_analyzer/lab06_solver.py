@@ -704,8 +704,9 @@ def _make_result(
             warning = (
                 f"Operating-region check failed: VDSQ = {vdsq_v:.3f} V < "
                 f"{limit_name} = {limit:.3f} V. The {model_name} saturation model "
-                "is not valid at this operating point; these trial values are "
-                "not a valid saturated Q-point and are not MODEL_VALID."
+                "is not valid at this operating point and is insufficient to "
+                "confirm the actual Q-point; these trial values are not a valid "
+                "saturated Q-point and are not MODEL_VALID."
             )
         root_note = _root_note_for(case_id, cutoff=False)
 

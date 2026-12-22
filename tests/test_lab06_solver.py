@@ -236,7 +236,11 @@ class Lab06SolverGuardrailTests(unittest.TestCase):
         self.assertAlmostEqual(r.vdsq_v, 0.0, places=9)
         self.assertAlmostEqual(r.saturation_limit_v, 2.0, places=9)
         self.assertAlmostEqual(r.saturation_margin_v, -2.0, places=9)
+        self.assertEqual(r.region, "SATURATION_WARNING")
         self.assertIn("not MODEL_VALID", r.warning)
+        self.assertIn(
+            "insufficient to confirm the actual Q-point", r.warning
+        )
 
     def test_emosfet_low_vdd_saturation_warning(self):
         r = solve_lab06("EE07", get_preset("EE07"), vdd_v=4.0)
